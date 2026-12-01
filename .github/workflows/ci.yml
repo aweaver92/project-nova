@@ -7,7 +7,7 @@ permissions:
 jobs:
   ios-ipa:
     name: Nova iOS (unsigned .ipa)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     # Cap wall time so hung simulator tests cannot block Commit-and-Build for hours.
     timeout-minutes: 40
     defaults:
