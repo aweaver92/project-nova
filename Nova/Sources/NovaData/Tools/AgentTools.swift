@@ -32,6 +32,27 @@ public struct RunClaudeCodeTool: Tool {
     }
 }
 
+public struct RunOpenAICodeTool: Tool {
+    public let name = "run_openai_code"
+    public let description = "Ask OpenAI for coding analysis or a proposed patch. Read-only. With the user's approval, include up to three named, committed source files from the selected repository. This doesn't edit files or run tests."
+    public let requiresConfirmation = true
+    public let parametersJSON = #"{"type":"object","properties":{"prompt":{"type":"string","description":"The coding question or requested patch."},"repo_id":{"type":"string","description":"Opaque ID of the selected repository."},"files":{"type":"array","maxItems":3,"items":{"type":"string"},"description":"Explicitly approved repository-relative source files, from the latest commit."}},"required":["prompt"],"additionalProperties":false}"#
+    private let bridge: any AgentBridging
+    private let settings: any SettingsStoring
+
+    public init(bridge: any AgentBridging, settings: any SettingsStoring) {
+        self.bridge = bridge
+        self.settings = settings
+    }
+
+    public func invoke(argumentsJSON: String) async throws -> String {
+        struct Args: Decodable { let prompt: String; let repo_id: String?; let files: [String]? }
+        let args = try JSONDecoder().decode(Args.self, from: Data(argumentsJSON.utf8))
+        let selected = await settings.codingSelectedRepoId()
+        return await bridge.runOpenAICode(prompt: args.prompt, repoId: args.repo_id ?? selected, files: args.files ?? []).payloadJSON
+    }
+}
+
 /// Push a command into an active Cursor session on the user's dev machine.
 /// When `session_id` is omitted, uses the Coding-tab pinned session; after a
 /// successful send, pins the returned session id so the Coding tab can preview it.

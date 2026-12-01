@@ -3,13 +3,13 @@ import NovaCore
 import NovaDomain
 
 /// Opens a specialist UI screen on the phone. Destinations are owned by one
-/// agent — Remy can open the shopping list; Claude cannot — so misheard asks
+/// agent — Remy can open the shopping list; Gary cannot — so misheard asks
 /// do not drag another specialist's context into the session.
 public struct OpenAppScreenTool: Tool {
     public let name = "open_app_screen"
     public let description = """
     Open a screen in this agent's part of the Nova app on the phone \
-    (e.g. Remy: shopping_list, pantry, recipes; Claude: coding; Max: training; \
+    (e.g. Remy: shopping_list, pantry, recipes; Gary: coding; Max: training; \
     Sage: tasks; Scholar: study; Ivy: garden, plants, plant_scan, garden_walk, garden_plan). Only works for \
     screens you own — if the user wants another specialist's screen, tell them \
     to talk to that agent (or ask Nova to switch_agent). Do not invent a \

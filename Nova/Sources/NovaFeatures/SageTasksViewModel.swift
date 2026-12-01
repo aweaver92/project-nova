@@ -20,7 +20,7 @@ public final class SageTasksViewModel {
     /// True while Tasks is on-screen (drives polling for voice-written tasks).
     public private(set) var isScreenVisible = false
 
-    public let agentChoices = ["Nova", "Claude", "Max", "Remy", "Scholar", "Sage"]
+    public let agentChoices = ["Nova", "Gary", "Max", "Remy", "Scholar", "Sage"]
     public static let maxImagesPerTask = 4
 
     private let store: any AgentTaskStoring

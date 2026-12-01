@@ -74,6 +74,12 @@ public actor NovaBridgeClient: AgentBridging {
         await sendAbsolute(url: baseURL.appending(path: "restart"), method: "POST", body: [:], timeout: 15)
     }
 
+    public func runOpenAICode(prompt: String, repoId: String?, files: [String]) async -> BridgeResult {
+        var body: [String: Any] = ["prompt": prompt, "files": files]
+        if let repoId, !repoId.isEmpty { body["repoId"] = repoId }
+        return await post(path: "openai-code", body: body, timeout: 120)
+    }
+
     public func runClaudeCode(prompt: String, workingDirectory: String?, repoId: String?) async -> BridgeResult {
         // Detach on the bridge so Claude keeps running after the phone locks.
         // The action id makes every retry/poll idempotent (one process per id).

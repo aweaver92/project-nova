@@ -218,7 +218,7 @@ public struct SettingsView: View {
                 } header: {
                     Text("Nova Bridge")
                 } footer: {
-                    Text("Claude Code, Cursor, Realtime tokens, and repository clone/status/PR flow go through the bridge. Pick repositories in the Coding tab (opaque repo ids) — do not send absolute paths from the phone.")
+                    Text("Gary’s OpenAI coding requests, Cursor, Realtime tokens, and repository clone/status/PR flow go through the bridge. Pick repositories in the Coding tab (opaque repo ids) — do not send absolute paths from the phone.")
                 }
 
                 Section {

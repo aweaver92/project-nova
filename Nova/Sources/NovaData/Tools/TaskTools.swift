@@ -6,7 +6,7 @@ public struct ListTasksTool: Tool {
     public let description = "List Sage-managed tasks. Defaults to open tasks (suggested, in_progress, incomplete). Filter by agent name or status."
     public let requiresConfirmation = false
     public let parametersJSON = """
-    {"type":"object","properties":{"agent":{"type":"string","description":"Optional agent name filter (Claude, Max, Remy, Scholar, Nova)."},"status":{"type":"string","description":"Optional status: suggested, in_progress, incomplete, done, cancelled."},"limit":{"type":"integer"},"include_done":{"type":"boolean","description":"If true and no status filter, include completed tasks."}},"additionalProperties":false}
+    {"type":"object","properties":{"agent":{"type":"string","description":"Optional agent name filter (Gary, Max, Remy, Scholar, Nova)."},"status":{"type":"string","description":"Optional status: suggested, in_progress, incomplete, done, cancelled."},"limit":{"type":"integer"},"include_done":{"type":"boolean","description":"If true and no status filter, include completed tasks."}},"additionalProperties":false}
     """
     private let store: any AgentTaskStoring
     public init(store: any AgentTaskStoring) { self.store = store }
@@ -63,7 +63,7 @@ public struct CreateTaskTool: Tool {
     public let description = "Create a task tied to an agent so the user can resume later. Use status suggested for inferred pickups, in_progress or incomplete when work is clearly unfinished."
     public let requiresConfirmation = false
     public let parametersJSON = """
-    {"type":"object","properties":{"title":{"type":"string"},"detail":{"type":"string"},"agent":{"type":"string","description":"Agent name: Claude, Max, Remy, Scholar, Nova, or Sage."},"status":{"type":"string","description":"suggested (default), in_progress, incomplete, done, cancelled."},"source":{"type":"string","description":"manual, voice, or inferred."},"activity_summary":{"type":"string","description":"Short note of the recent activity that motivated this task."}},"required":["title","agent"],"additionalProperties":false}
+    {"type":"object","properties":{"title":{"type":"string"},"detail":{"type":"string"},"agent":{"type":"string","description":"Agent name: Gary, Max, Remy, Scholar, Nova, or Sage."},"status":{"type":"string","description":"suggested (default), in_progress, incomplete, done, cancelled."},"source":{"type":"string","description":"manual, voice, or inferred."},"activity_summary":{"type":"string","description":"Short note of the recent activity that motivated this task."}},"required":["title","agent"],"additionalProperties":false}
     """
     private let store: any AgentTaskStoring
     private let agentsProvider: @Sendable () async -> [Agent]

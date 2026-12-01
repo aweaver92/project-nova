@@ -407,7 +407,7 @@ final class FileAgentStoreTests: XCTestCase {
 
         let all = await store.all()
         XCTAssertTrue(all.contains { $0.name == "Nova" && $0.isMaster })
-        XCTAssertTrue(all.contains { $0.name == "Claude" })
+        XCTAssertTrue(all.contains { $0.name == "Gary" })
         XCTAssertTrue(all.contains { $0.name == "Max" })
         // Master is listed first and is the default active agent.
         XCTAssertEqual(all.first?.isMaster, true)
@@ -419,7 +419,7 @@ final class FileAgentStoreTests: XCTestCase {
         let url = tempURL()
         defer { try? FileManager.default.removeItem(at: url) }
         let store = FileAgentStore(url: url)
-        let claude = await store.all().first { $0.name == "Claude" }!
+        let claude = await store.all().first { $0.name == "Gary" }!
         let master = await store.master()
 
         await store.setActive(id: claude.id)
@@ -437,8 +437,8 @@ final class FileAgentStoreTests: XCTestCase {
         let afterMasterDelete = await reloaded.all()
         XCTAssertTrue(afterMasterDelete.contains { $0.isMaster })
         await reloaded.delete(id: claude.id)
-        let afterClaudeDelete = await reloaded.all()
-        XCTAssertFalse(afterClaudeDelete.contains { $0.id == claude.id })
+        let afterGaryDelete = await reloaded.all()
+        XCTAssertFalse(afterGaryDelete.contains { $0.id == claude.id })
         // Removing a specialist while master is active keeps master active.
         let activeAfter = await reloaded.active()
         XCTAssertTrue(activeAfter.isMaster)

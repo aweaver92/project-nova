@@ -24,7 +24,8 @@
     "test:realtime": "node scripts/realtime-selftest.mjs",
     "test:realtime:dump": "node scripts/realtime-dump-replay.mjs",
     "test:vad": "node scripts/client-energy-vad.test.mjs",
-    "test": "npm run test:stream && npm run test:repos && npm run test:preview && npm run test:baseline && npm run test:vad"
+    "test:openai-code": "tsx --test src/openai-coding.node-test.mjs",
+    "test": "npm run test:stream && npm run test:repos && npm run test:preview && npm run test:baseline && npm run test:vad && npm run test:openai-code"
   },
   "dependencies": {
     "@cursor/sdk": "^1.0.23",

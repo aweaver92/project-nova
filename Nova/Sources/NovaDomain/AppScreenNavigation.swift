@@ -115,7 +115,7 @@ public enum AppScreenCatalog: Sendable {
             id: "coding",
             aliases: ["cursor", "code", "repos", "repository"],
             ownerAgentId: Agent.SeedID.claude,
-            ownerName: "Claude",
+            ownerName: "Gary",
             routeKey: "coding",
             title: "Coding"
         ),

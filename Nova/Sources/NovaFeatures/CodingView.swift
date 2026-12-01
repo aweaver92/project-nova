@@ -1249,8 +1249,8 @@ public struct CodingView: View {
                     .font(.headline)
                 Text(
                     coding.selectedRepoId == nil
-                        ? "Pick a repository above, then describe what you want built or fixed — type here or ask Claude by voice. Prefix with /ask for a question with no coding updates."
-                        : "Type a prompt here, or speak to Claude. Start with /ask to get an answer without coding updates."
+                        ? "Pick a repository above, then type here to use Cursor, or ask Gary by voice for an OpenAI coding review. Prefix with /ask for a question with no coding updates."
+                        : "Type here to use Cursor, or ask Gary by voice for an OpenAI coding review. Start with /ask for a read-only Cursor answer."
                 )
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

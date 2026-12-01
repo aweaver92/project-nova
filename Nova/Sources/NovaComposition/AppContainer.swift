@@ -351,7 +351,7 @@ public final class AppContainer {
             RepoStatusTool(bridge: bridge, settings: settingsStore),
             RepoDiffTool(bridge: bridge, settings: settingsStore),
             PublishRepoTool(bridge: bridge, settings: settingsStore),
-            RunClaudeCodeTool(bridge: bridge, settings: settingsStore),
+            RunOpenAICodeTool(bridge: bridge, settings: settingsStore),
             PushToCursorTool(
                 bridge: bridge,
                 settings: settingsStore,

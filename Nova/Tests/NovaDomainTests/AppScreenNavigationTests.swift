@@ -58,7 +58,7 @@ final class AppScreenNavigationTests: XCTestCase {
 
     func testSpecialistsAdvertiseOpenAppScreen() {
         let agents = Agent.builtInAgents()
-        for name in ["Claude", "Max", "Sage", "Remy", "Ivy", "Scholar"] {
+        for name in ["Gary", "Max", "Sage", "Remy", "Ivy", "Scholar"] {
             let agent = agents.first { $0.name == name }!
             XCTAssertTrue(agent.toolNames?.contains("open_app_screen") == true, name)
         }

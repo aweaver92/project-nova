@@ -11,9 +11,12 @@ final class AgentCapabilityPackTests: XCTestCase {
         let sage = agents.first { $0.name == "Sage" }!
         let ivy = agents.first { $0.name == "Ivy" }!
         let scholar = agents.first { $0.name == "Scholar" }!
-        let claude = agents.first { $0.name == "Claude" }!
+        let claude = agents.first { $0.name == "Gary" }!
         let nova = agents.first { $0.isMaster }!
 
+        XCTAssertTrue(claude.toolNames!.contains("run_openai_code"))
+        XCTAssertFalse(claude.toolNames!.contains("run_claude_code"))
+        XCTAssertEqual(claude.wakeWord, "Gary")
         XCTAssertNil(nova.toolNames)
         XCTAssertTrue(max.toolNames!.contains("set_timer"))
         XCTAssertTrue(max.toolNames!.contains("play_music"))
@@ -149,7 +152,7 @@ final class AgentCapabilityPackTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let store = FileTaskStore(url: url)
         let create = CreateTaskTool(store: store, agentsProvider: { Agent.builtInAgents() })
-        let created = try await create.invoke(argumentsJSON: #"{"title":"Finish PR review","agent":"Claude","status":"incomplete","source":"inferred","activity_summary":"Left mid-review"}"#)
+        let created = try await create.invoke(argumentsJSON: #"{"title":"Finish PR review","agent":"Gary","status":"incomplete","source":"inferred","activity_summary":"Left mid-review"}"#)
         XCTAssertTrue(created.contains("ok\":true"))
 
         let list = ListTasksTool(store: store)

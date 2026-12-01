@@ -31,7 +31,7 @@ final class OpenAppScreenToolTests: XCTestCase {
         )
         let json = try await tool.invoke(argumentsJSON: #"{"destination":"coding"}"#)
         XCTAssertTrue(json.contains("wrong_agent"))
-        XCTAssertTrue(json.contains("Claude"))
+        XCTAssertTrue(json.contains("Gary"))
         XCTAssertFalse(opened)
     }
 }

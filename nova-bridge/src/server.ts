@@ -1,3 +1,4 @@
+import { isCodingFile, readCodingFiles, requestOpenAICoding } from "./openai-coding.js";
 import express, { type Request, type Response, type NextFunction } from "express";
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync, realpathSync, promises as fs } from "node:fs";
@@ -802,6 +803,44 @@ type ClaudeJobEntry = {
 };
 const claudeJobs = new Map<string, ClaudeJobEntry>();
 const CLAUDE_JOB_TTL_MS = 30 * 60_000;
+
+app.post("/openai-code", requireAuth, async (req, res) => {
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  const repoId = typeof req.body?.repoId === "string" ? req.body.repoId.trim() : "";
+  const files: unknown = req.body?.files ?? [];
+  if (!prompt || prompt.length > 6000 || !Array.isArray(files) || files.length > 3 ||
+      !files.every((item): item is string => typeof item === "string" && isCodingFile(item))) {
+    res.status(400).json({ ok: false, error: "invalid_coding_input" });
+    return;
+  }
+  if (files.length && !repoId) {
+    res.status(400).json({ ok: false, error: "select_repository_first" });
+    return;
+  }
+  try {
+    const status = repoId ? await repos.status(repoId) : null;
+    const code = repoId && files.length ? await readCodingFiles(resolveRequestCwd({ repoId }), files) : [];
+    const context = status ? {
+      name: status.name, branch: status.branch, clean: status.clean,
+      modifiedFileCount: status.changedFiles.length, committedFileContents: code,
+      testEvidence: "No tests were run for this request.",
+    } : null;
+    const output = await requestOpenAICoding({
+      key: OPENAI_API_KEY,
+      model: process.env.NOVA_OPENAI_CODING_MODEL || "gpt-6.2-sol",
+      prompt, context,
+    });
+    res.json({ ok: true, provider: "openai", ...output });
+  } catch (err) {
+    if (err instanceof RepoError) {
+      sendRepoError(res, err);
+      return;
+    }
+    const label = err instanceof Error ? err.message : "";
+    const safe = /^(?:openai_not_configured|openai_coding_http_\d{3}|openai_coding_incomplete|openai_coding_no_text|coding_(?:prompt_may_contain_secret|file_may_contain_secret|file_unavailable_or_too_large|context_too_large)|not_a_committed_regular_file|unsupported_source_path)$/.test(label);
+    res.status(502).json({ ok: false, provider: "openai", error: safe ? label : "openai_coding_unavailable" });
+  }
+});
 
 app.post("/claude-code", requireAuth, async (req, res) => {
   const prompt = String(req.body?.prompt ?? "").trim();

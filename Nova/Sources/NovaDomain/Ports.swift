@@ -1317,6 +1317,7 @@ public protocol AgentBridging: Sendable {
     func restartBridge() async -> BridgeResult
     /// Ask the PC watchdog kick listener to restart the bridge when :8787 is dead.
     func kickBridgeWatchdog(baseURL: URL) async -> BridgeResult
+    func runOpenAICode(prompt: String, repoId: String?, files: [String]) async -> BridgeResult
     func runClaudeCode(prompt: String, workingDirectory: String?, repoId: String?) async -> BridgeResult
     /// Reattach to a Claude Code job after unlock/foreground (bridge owns the process).
     func resumePendingClaudeCode() async -> BridgeResult?
@@ -1419,6 +1420,9 @@ public extension AgentBridging {
     }
     func listCursorSessions(repoId: String?) async -> BridgeResult {
         await listCursorSessions()
+    }
+    func runOpenAICode(prompt: String, repoId: String?, files: [String]) async -> BridgeResult {
+        BridgeResult(ok: false, payloadJSON: #"{"ok":false,"error":"openai_coding_unsupported"}"#)
     }
     func runClaudeCode(prompt: String, workingDirectory: String?, repoId: String?) async -> BridgeResult {
         BridgeResult(ok: false, payloadJSON: #"{"ok":false,"error":"unsupported"}"#)

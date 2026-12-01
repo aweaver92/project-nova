@@ -80,11 +80,11 @@ public struct AgentsView: View {
                             }
                         }
                     } header: {
-                        Text("Claude")
+                        Text("Gary")
                     } footer: {
                         Text(agents.isClaudeActive
-                             ? "Open Coding while talking to Claude."
-                             : "Opens Coding and switches voice to Claude.")
+                             ? "Open Coding while talking to Gary."
+                             : "Opens Coding and switches voice to Gary.")
                             .font(.caption2)
                     }
                 }
@@ -236,7 +236,7 @@ public struct AgentsView: View {
                 } header: {
                     Text("Talking to \(agents.activeName)")
                 } footer: {
-                    Text("“Nova, let me talk to Claude” switches hands-free. “Nova, end the conversation” returns to Nova.")
+                    Text("“Nova, let me talk to Gary” switches hands-free. “Nova, end the conversation” returns to Nova.")
                         .font(.caption2)
                 }
 
