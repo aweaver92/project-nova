@@ -186,7 +186,7 @@ public final class ConversationViewModel {
         self.usage = usage
     }
 
-    public func start() async {
+    public func start(armLocalWake: Bool = false) async {
         errorMessage = nil
         currentTranscriptRole = nil
         await orchestrator.setTranscriptHandler { text, role in
@@ -244,13 +244,13 @@ public final class ConversationViewModel {
                     // Wake-word or Listen reopened Realtime.
                     self.isRunning = true
                 case .error:
-                    break
+                    if health.detail.hasPrefix("Pocket Mode") { self.isRunning = false }
                 }
             }
         }
         do {
             // Reopen Realtime if we're in post-"Close Connection" standby.
-            if await orchestrator.isSessionActive, await !orchestrator.isStreaming {
+            if !armLocalWake, await orchestrator.isSessionActive, await !orchestrator.isStreaming {
                 isRunning = true
                 listenHealth = ListenHealth(phase: .connecting, detail: "Reopening Realtime…")
                 try await orchestrator.reopenRealtime()
@@ -260,18 +260,14 @@ public final class ConversationViewModel {
                 return
             }
             var config = AISessionConfig()
-            // Explicit Listen must open Realtime immediately.
-            // "Local wake word first" is for idle always-on mode only — if we
-            // honor it here, start() returns after on-device mic setup and the
-            // UI stays stuck on "Connecting… Starting Realtime…" with no cloud
-            // session.
-            config.useLocalWakeWord = false
+            // Listen connects now; Pocket Mode waits for the local keyword.
+            config.useLocalWakeWord = armLocalWake
             config.requireWakeWord = false
             // Show Stop + diagnostics while connect is in flight.
             isRunning = true
-            listenHealth = ListenHealth(phase: .connecting, detail: "Starting Realtime (bridge token → OpenAI)…")
+            listenHealth = ListenHealth(phase: .connecting, detail: armLocalWake ? "Arming Pocket Mode." : "Starting Realtime.")
             try await orchestrator.start(config: config)
-            usage?.markSessionStarted()
+            if !armLocalWake { usage?.markSessionStarted() }
             refreshLatency()
             refreshUsage()
         } catch {

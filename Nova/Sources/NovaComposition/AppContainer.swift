@@ -290,7 +290,9 @@ public final class AppContainer {
                 isEnabled: { await settingsStore.webSearchEnabled() },
                 onUsage: { usage.recordResponsesCall() }
             ),
-            SwitchAgentTool(perform: { name in await switchAgentSink.switchTo(named: name) }),
+            SwitchAgentTool(perform: { name, request, capturePhoto in
+                await switchAgentSink.switchTo(named: name, request: request, capturePhoto: capturePhoto)
+            }),
             OpenAppScreenTool(
                 activeAgentId: { await openAppScreenSink.activeAgentId() },
                 activeAgentName: { await openAppScreenSink.activeAgentName() },
@@ -819,14 +821,14 @@ private final class SwitchAgentSink: @unchecked Sendable {
         lock.unlock()
     }
 
-    func switchTo(named name: String) async -> String {
+    func switchTo(named name: String, request: String?, capturePhoto: Bool) async -> String {
         lock.lock()
         let orch = orchestrator
         lock.unlock()
         guard let orch else {
             return #"{"ok":false,"error":"switch_not_ready"}"#
         }
-        return await orch.switchToAgent(named: name)
+        return await orch.switchToAgent(named: name, request: request, capturePhoto: capturePhoto)
     }
 }
 

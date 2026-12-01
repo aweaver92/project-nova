@@ -432,15 +432,13 @@ public actor ConversationOrchestrator {
                 }
 
                 // On-device wake-word gating: stay off the cloud until "Nova" is heard.
-                // Falls back to always-on streaming if no listener is wired or if the
-                // local listener fails to start.
-                if config.useLocalWakeWord, let listener = wakeWordListener {
-                    do {
-                        try await beginLocalListening(listener)
-                        return
-                    } catch {
-                        NovaLog.session.error("Local wake word unavailable, streaming directly: \(String(describing: error), privacy: .public)")
+                // An explicit local arm may never silently open a cloud mic.
+                if config.useLocalWakeWord {
+                    guard let listener = wakeWordListener else {
+                        throw NovaError.audioSession("Local wake word is unavailable")
                     }
+                    try await beginLocalListening(listener)
+                    return
                 }
                 try await beginStreaming(config)
             } catch {
@@ -635,14 +633,14 @@ public actor ConversationOrchestrator {
 
     /// Tool / voice handoff by display name or wake word (e.g. "Claude", "Max").
     /// Returns a JSON payload the model can read aloud.
-    public func switchToAgent(named rawName: String) async -> String {
+    public func switchToAgent(named rawName: String, request: String? = nil, capturePhoto: Bool = false) async -> String {
         if agents.isEmpty { await loadAgentRoster() }
         let needle = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else {
             return #"{"ok":false,"error":"missing_agent_name"}"#
         }
         let target = agents.first {
-            $0.name.lowercased() == needle || $0.wakeWord.lowercased() == needle
+            $0.enabled && ($0.name.lowercased() == needle || $0.wakeWord.lowercased() == needle)
         }
         guard let target else {
             let list = agents.map(\.name).sorted().joined(separator: ", ")
@@ -650,8 +648,38 @@ public actor ConversationOrchestrator {
         }
         // Stop any in-flight "configuration issue" reply before reconnecting.
         await ai.interrupt()
-        await switchAgent(toId: target.id, greet: streaming || isRunning)
+        let task = request?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let canUsePhoto = capturePhoto && target.builtIn && target.name == "Ivy" && !task.isEmpty
+        let handoff = task.isEmpty ? nil : "Briefly identify yourself as \(target.name) and continue with my request: \(task)"
+        await switchAgent(toId: target.id, greet: task.isEmpty && (streaming || isRunning),
+                          actOnText: canUsePhoto ? nil : handoff)
+        if canUsePhoto, activeAgent?.id == target.id, streaming {
+            await deliverIvyHandoffPhoto(request: task, agentId: target.id)
+        }
         return #"{"ok":true,"active":"\#(Self.jsonEscape(target.name))","role":"\#(Self.jsonEscape(target.role))"}"#
+    }
+
+    private func deliverIvyHandoffPhoto(request: String, agentId: UUID) async {
+        if let isVisionReady, !(await isVisionReady()) {
+            guard activeAgent?.id == agentId, streaming else { return }
+            await ai.sendUserText("I handed this to Ivy: \(request). The glasses camera is not connected. Say that you could not see the plant and ask for a description.")
+            return
+        }
+        guard let frameCapture else {
+            guard activeAgent?.id == agentId, streaming else { return }
+            await ai.sendUserText("I handed this to Ivy: \(request). No camera is available. Say that you could not see the plant and ask for a description.")
+            return
+        }
+        do {
+            let frame = try await frameCapture.captureStill()
+            await frameCapture.releaseCamera()
+            guard activeAgent?.id == agentId, streaming else { return }
+            _ = try await askAboutFrame(frame, prompt: "Ivy, briefly identify yourself and answer my request about this photo: \(request)")
+        } catch {
+            await frameCapture.releaseCamera()
+            guard activeAgent?.id == agentId, streaming else { return }
+            await ai.sendUserText("I handed this to Ivy: \(request). The camera or image analysis failed. Do not claim you saw the plant. Ask for a description or to try again.")
+        }
     }
 
     private static func jsonEscape(_ s: String) -> String {
@@ -723,16 +751,19 @@ public actor ConversationOrchestrator {
 
     private func beginLocalListening(_ listener: any WakeWordListening) async throws {
         if streaming { await teardownStreaming() }
+        try await listener.start()
         publishListenHealth(
             phase: .waitingForSpeech,
-            detail: "Local wake word armed — say \"Nova\" to open Realtime (or turn off Local wake word in Settings)."
+            inputRoute: "Bluetooth hands-free",
+            detail: "Pocket Mode armed. Lock the phone, say \"Nova,\" and wait for the greeting."
         )
-        try await listener.start()
         NovaLog.session.info("Local wake-word listening (cloud stream closed)")
         detectionTask = Task { [weak self] in
             guard let self else { return }
             for await _ in listener.detections {
+                guard !Task.isCancelled else { break }
                 await self.onWakeWordDetected()
+                break
             }
         }
     }
@@ -741,7 +772,8 @@ public actor ConversationOrchestrator {
         await withLifecycle {
             guard isRunning, !streaming else { return }
             NovaLog.session.info("Wake word detected on-device; opening stream")
-            detectionTask?.cancel()
+            // This method runs in the detection task. Cancelling that task here
+            // also cancels the token mint and connection it is about to start.
             detectionTask = nil
             await wakeWordListener?.stop()
             // Already invoked locally, so the cloud session should reply to the
@@ -756,12 +788,14 @@ public actor ConversationOrchestrator {
             } catch {
                 sessionConfig.requireWakeWord = previousRequireWakeWord
                 NovaLog.session.error("Failed to open stream after wake word: \(String(describing: error), privacy: .public)")
+                await teardownStreaming()
                 if let listener = wakeWordListener, isRunning {
-                    try? await beginLocalListening(listener)
-                    publishListenHealth(
-                        phase: .awaitingWakeWord,
-                        detail: "Say \"Nova\" or tap Listen to reconnect."
-                    )
+                    do {
+                        try await beginLocalListening(listener)
+                    } catch {
+                        await cleanupFailedStart()
+                        publishListenHealth(phase: .error, detail: "Pocket Mode could not rearm. Reconnect the glasses and try again.")
+                    }
                 }
             }
         }
@@ -829,15 +863,10 @@ public actor ConversationOrchestrator {
             return
         }
 
-        // Local wake-word standby: do not auto-reopen Realtime on unlock.
-        // Listen must be started again from the Assistant tab.
-        if !streaming {
-            publishListenHealth(
-                phase: isRunning && detectionTask != nil ? .awaitingWakeWord : .idle,
-                detail: isRunning && detectionTask != nil
-                    ? "Say \"Nova\" is disabled — tap Listen to reconnect."
-                    : "Listen stopped — tap Listen on Assistant to start."
-            )
+        // Unlock does not disarm the local mic or reconnect Realtime.
+        if detectionTask != nil {
+            publishListenHealth(phase: .waitingForSpeech, inputRoute: "Bluetooth hands-free",
+                                detail: "Pocket Mode armed. Say \"Nova\" or tap Stop to disarm.")
         }
     }
 
@@ -1636,9 +1665,15 @@ public actor ConversationOrchestrator {
             guard streaming, !assistantSpeaking else { return false }
             guard ContinuousClock.Instant.now - lastActivity >= sessionConfig.streamIdleTimeout else { return false }
             NovaLog.session.info("Idle timeout; closing stream, back to wake-word listening")
+            idleTask = nil // Do not cancel this task during its own rearm.
             await teardownStreaming()
             if let listener = wakeWordListener, isRunning {
-                try? await beginLocalListening(listener)
+                do {
+                    try await beginLocalListening(listener)
+                } catch {
+                    await cleanupFailedStart()
+                    publishListenHealth(phase: .error, detail: "Pocket Mode could not rearm. Reconnect the glasses and try again.")
+                }
             }
             return true
         }

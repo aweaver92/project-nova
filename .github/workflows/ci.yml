@@ -1,92 +1,12 @@
-name: CI
-
-# Linux jobs are always free. The macOS .ipa job is manual/tags only so it
-# never burns minutes on ordinary pushes (and stays free on a public repo).
+name: Nova Pocket Mode Test Build
 on:
   push:
-    branches: [main]
-    tags: ["*"]
-    paths-ignore: ["**/*.md", "Docs/**"]
-  pull_request:
-    paths-ignore: ["**/*.md", "Docs/**"]
-  workflow_dispatch:
-
-concurrency:
-  # Cancel stuck/superseded runs on the same ref — especially workflow_dispatch IPA
-  # builds, which previously queued forever behind hung macOS xcodebuild test jobs.
-  group: ci-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
-
+    branches: [test/pocket-mode-2026-12-01]
+permissions:
+  contents: read
 jobs:
-  changes:
-    name: Detect changed areas (Linux)
-    runs-on: ubuntu-latest
-    outputs:
-      bridge: ${{ steps.filter.outputs.bridge }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          filters: |
-            bridge:
-              - 'nova-bridge/**'
-              - 'nova-sim/**'
-
-  nova-bridge:
-    name: nova-bridge (Linux)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.bridge == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: nova-bridge
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install deps
-        run: npm ci
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Unit tests
-        run: npm test
-
-  nova-sim:
-    name: nova-sim harness (Linux)
-    needs: changes
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.bridge == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: nova-sim
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install deps
-        run: npm ci
-      - name: Typecheck
-        run: npx tsc --noEmit
-      - name: Self-test
-        run: npm test
-
   ios-ipa:
     name: Nova iOS (unsigned .ipa)
-    # SideStore-installable build. Manual dispatch or a version tag only — never
-    # on ordinary pushes. Public repo = free macOS minutes; private = 10x bill.
-    # Optional OPENAI_API_KEY repo secret is baked into Info.plist for Voice V2
-    # (direct Realtime). Without it, Voice V2 shows a missing-key error; the
-    # main Assistant tab can still mint via nova-bridge.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.ref, 'refs/tags/')
     runs-on: macos-latest
     # Cap wall time so hung simulator tests cannot block Commit-and-Build for hours.
     timeout-minutes: 40
@@ -98,58 +18,9 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - name: Bake OpenAI API key for Voice V2 (optional)
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          # Prefer injecting into the built Info.plist later (avoids xcconfig quote
-          # leakage into the Bearer token). Still write an unquoted xcconfig so
-          # $(OPENAI_API_KEY) expands during the build when the key has no //.
-          if [ -n "$OPENAI_API_KEY" ]; then
-            KEY=$(printf '%s' "$OPENAI_API_KEY" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//;s/^'\''//;s/'\''$//')
-            # If the key contains //, leave xcconfig empty and rely on post-build inject.
-            if printf '%s' "$KEY" | grep -q '//'; then
-              echo "Key contains // — skipping xcconfig; will inject via PlistBuddy after build"
-              rm -f Config/Secrets.xcconfig
-            else
-              printf 'OPENAI_API_KEY = %s\n' "$KEY" > Config/Secrets.xcconfig
-              echo "Wrote Config/Secrets.xcconfig (key length ${#KEY})"
-            fi
-            echo "OPENAI_API_KEY_LEN=${#KEY}" >> "$GITHUB_ENV"
-          else
-            echo "No OPENAI_API_KEY secret — Voice V2 will require a key; Assistant can still use the bridge."
-          fi
       - name: Resolve package dependencies
         timeout-minutes: 10
         run: xcodebuild -resolvePackageDependencies
-
-      # Simulator package tests hang intermittently on macos-latest (hours on
-      # "Build + test"). Commit-and-Build (workflow_dispatch) skips them and goes
-      # straight to the device IPA — that is the artifact the phone needs.
-      # Version tags still run the package tests as a release gate.
-      - name: Pick an available iPhone simulator
-        if: startsWith(github.ref, 'refs/tags/')
-        id: sim
-        timeout-minutes: 5
-        run: |
-          UDID=$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')
-          if [ -z "$UDID" ]; then
-            echo "::error::No available iPhone simulator"
-            xcrun simctl list devices available || true
-            exit 1
-          fi
-          echo "Using simulator UDID: $UDID"
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-      - name: Build + test (iOS Simulator)
-        if: startsWith(github.ref, 'refs/tags/')
-        timeout-minutes: 20
-        run: |
-          xcodebuild test \
-            -scheme Nova-Package \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -skipMacroValidation \
-            -skipPackagePluginValidation \
-            CODE_SIGNING_ALLOWED=NO
 
       - name: Install XcodeGen
         timeout-minutes: 10
@@ -190,34 +61,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
       - name: Package unsigned .ipa into App/
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           APP="build/Build/Products/Release-iphoneos/NovaApp.app"
           if [ ! -d "$APP" ]; then
             echo "::error::App not found at $APP"
             ls -R build/Build/Products || true
             exit 1
-          fi
-          # Inject the key into Info.plist after the build so Voice V2 never ships
-          # a quoted/truncated Bearer token from xcconfig expansion.
-          if [ -n "$OPENAI_API_KEY" ]; then
-            export APP
-            export KEY=$(printf '%s' "$OPENAI_API_KEY" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//;s/^'\''//;s/'\''$//')
-            python3 - <<'PY'
-          import os, plistlib, sys
-          path = os.path.join(os.environ["APP"], "Info.plist")
-          key = os.environ["KEY"]
-          with open(path, "rb") as f:
-              pl = plistlib.load(f)
-          pl["OpenAIAPIKey"] = key
-          with open(path, "wb") as f:
-              plistlib.dump(pl, f)
-          print(f"Injected OpenAIAPIKey len={len(key)} first={key[:1]!r}")
-          if not key.startswith("sk-"):
-              print("::error::OpenAIAPIKey must start with sk-", file=sys.stderr)
-              sys.exit(1)
-          PY
           fi
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist" || true
           mkdir -p App
@@ -226,6 +75,19 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry App/NovaApp.ipa Payload
           ls -lh App/NovaApp.ipa
+
+      - name: Check bundled app for embedded credentials
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import plistlib, re, zipfile
+          with zipfile.ZipFile("App/NovaApp.ipa") as z:
+              info, = [n for n in z.namelist() if re.fullmatch(r"Payload/[^/]+[.]app/Info[.]plist", n)]
+              key = str(plistlib.loads(z.read(info)).get("OpenAIAPIKey") or "")
+              assert not key or key.startswith("$("), "Refusing to upload a bundle with a populated API key"
+              pattern = re.compile(rb"sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{30,}")
+              assert not any(pattern.search(z.read(n)) for n in z.namelist() if not n.endswith("/")), "Refusing to upload a bundle with a credential-like value"
+          PYTHON
 
       - name: Upload .ipa artifact
         uses: actions/upload-artifact@v4

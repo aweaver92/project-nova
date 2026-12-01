@@ -448,7 +448,24 @@ final class WakeWordTests: XCTestCase {
         XCTAssertTrue(restarted)
         let disconnects = await provider.disconnectCount
         XCTAssertGreaterThanOrEqual(disconnects, 1)
+        listener.fire()
+        let secondConnect = await waitUntil { await provider.connectCount == 2 }
+        XCTAssertTrue(secondConnect, "A second local wake must reconnect after idle")
         await orch.stop()
+    }
+
+    func testPocketModeDoesNotConnectWithoutLocalListener() async throws {
+        let provider = MockProvider()
+        let orch = makeOrchestrator(provider: provider)
+        do {
+            try await orch.start(config: AISessionConfig(useLocalWakeWord: true))
+            XCTFail("Pocket Mode must fail closed when no local listener is available")
+        } catch {
+            let connectCount = await provider.connectCount
+            let sessionActive = await orch.isSessionActive
+            XCTAssertEqual(connectCount, 0)
+            XCTAssertFalse(sessionActive)
+        }
     }
 
     func testToolDefinitionsAdvertisedAndOutputReturned() async throws {

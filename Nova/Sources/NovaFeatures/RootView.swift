@@ -526,6 +526,18 @@ public struct RootView: View {
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
 
+            if settings.useLocalWakeWord && !conversation.isRunning
+                && conversation.listenHealth.phase != .awaitingWakeWord {
+                Button {
+                    Task { await conversation.start(armLocalWake: true) }
+                } label: {
+                    Label("Arm Nova for Pocket Mode", systemImage: "lock.open")
+                }
+                Text("With your glasses connected, arm Nova before locking your iPhone. Say “Nova,” then wait for the greeting before asking your question.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             if conversation.isRunning
                 || conversation.listenHealth.phase == .connecting
                 || conversation.listenHealth.phase == .awaitingWakeWord

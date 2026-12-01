@@ -20,39 +20,50 @@ public final class SpeechWakeWordDetector: WakeWordListening, @unchecked Sendabl
     private let recognizer: SFSpeechRecognizer?
     private let detector: WakeWordDetector
     private let engine = AVAudioEngine()
-    private let lock = NSLock()
+    // Speech callbacks are serialized onto MainActor; the tap only appends to its own request.
 
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var running = false
+    private var generation: UInt = 0
+    private var tapInstalled = false
 
     public init(wakeWord: String = "Nova", locale: Locale = Locale(identifier: "en-US")) {
         self.recognizer = SFSpeechRecognizer(locale: locale)
         // Vision phrases are irrelevant here; we only need wake-word presence.
         self.detector = WakeWordDetector(wakeWord: wakeWord, visionPhrases: [])
         var cont: AsyncStream<Void>.Continuation!
-        self.detections = AsyncStream { cont = $0 }
+        self.detections = AsyncStream(bufferingPolicy: .bufferingNewest(1)) { cont = $0 }
         self.detectionsCont = cont
     }
 
-    public func start() async throws {
-        guard let recognizer, recognizer.isAvailable else {
+    @MainActor public func start() async throws {
+        try Task.checkCancellation()
+        guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
             throw NovaError.audioSession("Speech recognizer unavailable")
         }
         try await ensureAuthorized()
         try configureSession()
-        lock.lock(); running = true; lock.unlock()
-        try startRecognition()
+        try Task.checkCancellation()
+        running = true
+        do {
+            try startRecognition()
+        } catch {
+            running = false
+            endRecognition()
+            throw error
+        }
         NovaLog.audio.info("Speech wake-word detector started")
     }
 
-    public func stop() async {
-        lock.lock(); running = false; lock.unlock()
+    @MainActor public func stop() async {
+        running = false
         endRecognition()
         NovaLog.audio.info("Speech wake-word detector stopped")
     }
 
     private func ensureAuthorized() async throws {
+        if SFSpeechRecognizer.authorizationStatus() == .authorized { return }
         let status = await withCheckedContinuation { (cont: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { cont.resume(returning: $0) }
         }
@@ -64,30 +75,37 @@ public final class SpeechWakeWordDetector: WakeWordListening, @unchecked Sendabl
     private func configureSession() throws {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .duckOthers])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
-            if let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) {
-                try? session.setPreferredInput(hfp)
+            try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth])
+            try session.setActive(true)
+            guard let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else {
+                throw NovaError.audioSession("Connect your glasses as a Bluetooth hands-free device first")
+            }
+            try session.setPreferredInput(hfp)
+            guard session.currentRoute.inputs.contains(where: { $0.uid == hfp.uid }) else {
+                throw NovaError.audioSession("Glasses mic not active. Reconnect the glasses and try again")
             }
         } catch {
             throw NovaError.audioSession(String(describing: error))
         }
     }
 
-    private func startRecognition() throws {
+    @MainActor private func startRecognition() throws {
+        generation &+= 1
+        let current = generation
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        if recognizer?.supportsOnDeviceRecognition == true {
-            request.requiresOnDeviceRecognition = true
-        }
+        request.requiresOnDeviceRecognition = true
         self.request = request
 
         let input = engine.inputNode
         let format = input.inputFormat(forBus: 0)
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw NovaError.audioSession("The Bluetooth mic is not ready")
         }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+        tapInstalled = true
         engine.prepare()
         do {
             try engine.start()
@@ -96,26 +114,31 @@ public final class SpeechWakeWordDetector: WakeWordListening, @unchecked Sendabl
         }
 
         task = recognizer?.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
-            if let result {
-                let text = result.bestTranscription.formattedString
-                let intent = self.detector.detect(text)
-                // A bare "Nova, stop" should never wake an idle session — it only
-                // means something while Nova is already engaged/speaking.
-                if intent != .ignore, intent != .stop {
-                    self.detectionsCont.yield(())
-                    self.restart()
-                    return
+            let text = result?.bestTranscription.formattedString
+            let ended = error != nil || result?.isFinal == true
+            Task { @MainActor [weak self] in
+                guard let self, self.running, self.generation == current else { return }
+                if let text {
+                    let intent = self.detector.detect(text)
+                    if intent != .ignore, intent != .stop,
+                       AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: { $0.portType == .bluetoothHFP }) {
+                        self.running = false
+                        self.endRecognition()
+                        self.detectionsCont.yield(())
+                        return
+                    }
                 }
-            }
-            if error != nil || (result?.isFinal ?? false) {
-                self.restart()
+                if ended { self.restart() }
             }
         }
     }
 
-    private func endRecognition() {
-        engine.inputNode.removeTap(onBus: 0)
+    @MainActor private func endRecognition() {
+        generation &+= 1
+        if tapInstalled {
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
         if engine.isRunning { engine.stop() }
         request?.endAudio()
         task?.cancel()
@@ -125,15 +148,27 @@ public final class SpeechWakeWordDetector: WakeWordListening, @unchecked Sendabl
 
     /// Restart the recognition task so listening stays always-on despite Apple's
     /// per-task duration limits.
-    private func restart() {
+    @MainActor private func restart() {
         endRecognition()
-        lock.lock(); let alive = running; lock.unlock()
-        guard alive else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self else { return }
-            self.lock.lock(); let stillAlive = self.running; self.lock.unlock()
-            guard stillAlive else { return }
-            try? self.startRecognition()
+        let current = generation
+        Task { @MainActor [weak self] in
+            for _ in 0..<4 {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, self.running, self.generation == current else { return }
+                do {
+                    try self.configureSession()
+                    try self.startRecognition()
+                    return
+                } catch {
+                    // Generation only changes if recognition setup started.
+                    // If so, clear the failed tap and schedule a fresh arm from UI.
+                    if self.generation != current {
+                        self.running = false
+                        self.endRecognition()
+                        return
+                    }
+                }
+            }
         }
     }
 }
